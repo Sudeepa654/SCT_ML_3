@@ -1,0 +1,92 @@
+# app.py
+
+import os
+import cv2
+import numpy as np
+import joblib
+from sklearn.svm import SVC
+from sklearn.model_selection import train_test_split
+from sklearn.metrics import accuracy_score
+import streamlit as st
+from PIL import Image
+
+# Constants
+DATASET_PATH = "C:/Users/mamat/OneDrive/Desktop/task3/dataset/train"
+MODEL_PATH = 'svm_model.joblib'
+IMAGE_SIZE = (64, 64)
+
+def load_data(limit_per_class=500):
+    X, y = [], []
+    cat_count = dog_count = 0
+    for file in os.listdir(DATASET_PATH):
+        if file.endswith('.jpg'):
+            if 'cat' in file and cat_count < limit_per_class:
+                label = 0
+                cat_count += 1
+            elif 'dog' in file and dog_count < limit_per_class:
+                label = 1
+                dog_count += 1
+            else:
+                continue
+
+            path = os.path.join(DATASET_PATH, file)
+            img = cv2.imread(path)
+            if img is None:
+                continue
+            img = cv2.resize(img, IMAGE_SIZE)
+            X.append(img.flatten())
+            y.append(label)
+
+        if cat_count >= limit_per_class and dog_count >= limit_per_class:
+            break
+
+    print(f"Loaded {cat_count} cats and {dog_count} dogs.")
+    return np.array(X), np.array(y)
+
+
+# Function to train and save the SVM model
+def train_model():
+    st.info("Training model... This may take a few minutes.")
+    X, y = load_data()
+    if len(X) == 0:
+        st.error("No images found in dataset path.")
+        return None
+    X_train, X_test, y_train, y_test = train_test_split(X, y, test_size=0.2, random_state=42)
+    svm = SVC(kernel='linear')
+    svm.fit(X_train, y_train)
+    joblib.dump(svm, MODEL_PATH)
+    acc = accuracy_score(y_test, svm.predict(X_test))
+    st.success(f"Model trained with accuracy: {acc*100:.2f}%")
+    return svm
+
+# Load or train model
+@st.cache_resource
+def get_model():
+    if os.path.exists(MODEL_PATH):
+        return joblib.load(MODEL_PATH)
+    else:
+        return train_model()
+
+# Streamlit UI
+st.title("🐶🐱 Cat vs Dog Classifier using SVM")
+
+model = get_model()
+if model is None:
+    st.stop()
+
+uploaded_file = st.file_uploader("Upload a cat or dog image", type=["jpg", "jpeg", "png"])
+
+if uploaded_file is not None:
+    image = Image.open(uploaded_file).convert("RGB")
+    st.image(image, caption="Uploaded Image", use_column_width=True)
+
+    # Preprocess image
+    img_array = np.array(image)
+    img_resized = cv2.resize(img_array, IMAGE_SIZE)
+    img_flattened = img_resized.flatten().reshape(1, -1)
+
+    # Prediction
+    prediction = model.predict(img_flattened)[0]
+    label = "Dog 🐶" if prediction == 1 else "Cat 🐱"
+    st.success(f"Prediction: {label}")
+
